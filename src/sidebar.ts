@@ -2,9 +2,9 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { basename, dirname, relative } from "node:path";
 import { getSelectListTheme, type ExtensionContext, type ToolResultEvent } from "@earendil-works/pi-coding-agent";
 import { Container, ScrollView, SelectList, TruncatedText, VStack, matchesKey, truncateToWidth, visibleWidth, type Component, type TuiMouseEvent } from "@earendil-works/pi-tui";
-import { copyPath, formatReference, parseEditorCommand, readEditorCommand, resolveToolPath, validateFile } from "./actions.ts";
+import { copyPath, formatPath, formatReference, parseEditorCommand, readEditorCommand, resolveToolPath, validateDirectory, validateFile } from "./actions.ts";
 import { ACTIVATE, SidebarHost } from "./host.ts";
-import { FileTree, displayText, isWithin, type TreeRow } from "./tree.ts";
+import { FileTree, displayText, isWithin, type NodeKind, type TreeRow } from "./tree.ts";
 import { readPreview, TextPreview } from "./preview.ts";
 import { DoubleBorder, overlayHeight } from "./frame.ts";
 import { SidebarHelp } from "./help.ts";
@@ -38,7 +38,7 @@ export class FileSidebar {
   private scrollbarGrab?: number;
   private cache?: { key: string; data: readonly TreeRow[]; selected: number; focused: boolean; lines: string[] };
   private frame: { path: string; marker: number }[] = [];
-  private pressed?: string;
+  private pressed?: { path: string; kind: NodeKind; screenX: number; screenY: number };
   private clickedPath?: string;
   private held?: { key: "up" | "down"; since: number; last: number };
   private wasFocused = false;
@@ -64,7 +64,7 @@ export class FileSidebar {
     this.rows = { focused: false, render: (width) => this.renderRows(width),
       invalidate: () => { this.cache = undefined; }, handleInput: (data) => this.input(data), handleMouse: (event) => this.mouse(event) };
     this.scroll = new TreeScrollView(this.rows, { follow: "none", overscroll: "contain", scrollbar: "auto" });
-    // Pi 1.5.0 的 contain 仍可能将边界残余量回退到主对话；只在自己的组件消费 wheel。
+    // 宿主可能将边界残余滚动量回退到主对话；只在自己的组件消费 wheel。
     this.scroll.handleMouse = (event) => this.wheel(event, this.scroll);
     const text = (lines: (width: number) => string[]): Component => ({ render: (width) => lines(width).map((line) => truncateToWidth(line, width)), invalidate() {} });
     this.panel = new VStack([
@@ -98,7 +98,9 @@ export class FileSidebar {
     const visible = this.host?.visible ?? false, focused = this.host?.focused ?? false;
     if (!visible) this.cancelActions();
     if (!this.canShowNameTip) this.nameTip?.hide();
-    if (!focused || this.host.resizing) this.held = undefined;
+    if (!focused || this.host.resizing || !this.host.canInteract) {
+      this.held = undefined; this.pressed = undefined;
+    }
     if (!visible || !this.host.floating) {
       this.scrollbarGrab = undefined; this.floatingScrollbar = undefined; this.scroll.setScrollbarActive(false);
     }
@@ -158,7 +160,7 @@ export class FileSidebar {
     }
     this.cache = { key, data, selected: selectedIndex, focused, lines }; return lines;
   }
-  // Pi 1.5.0 的 overlay 仍只调用 render(width)，不分配 VStack/ScrollView 的视口高度。
+  // 原生浮层只调用 render(width)，不分配 VStack/ScrollView 的视口高度。
   // 复用原树、表头/页脚和 ScrollView 状态，给临时浮层提供有界窗口。
   private renderFloating(width: number): string[] {
     const height = this.treeHeight;
@@ -182,6 +184,12 @@ export class FileSidebar {
 
   private floatingMouse(event: TuiMouseEvent) {
     if (event.type === "wheel") return this.wheel(event, this.panel);
+    // 捕获的树行手势可越出浮层；先处理它，不误交给滚动条或页脚。
+    if (event.type === "drag" || event.type === "release") {
+      const result = this.rowDrag(event);
+      if (result) return result;
+    }
+    if (event.type === "press") this.pressed = undefined;
     if (!this.host.canInteract || this.host.resizing) return { handled: true };
     const bar = this.floatingScrollbar, y = event.y - HEADER_ROWS;
     const overBar = !!bar && event.x === event.width - 1 && y >= 0 && y < this.scroll.viewportHeight;
@@ -272,7 +280,7 @@ export class FileSidebar {
     }, EDITOR_STOP_GRACE_MS).unref();
   }
   private cancelActions() {
-    this.held = undefined; this.stopEditor();
+    this.held = undefined; this.pressed = undefined; this.stopEditor();
     if (!this.acting && !this.closeModal) return;
     this.actionGeneration++; this.acting = false;
     const close = this.closeModal; this.closeModal = undefined; close?.();
@@ -320,12 +328,14 @@ export class FileSidebar {
       }
     });
   }
-  private reference(path = this.tree.selected) {
+  private insertPath(path = this.tree.selected, kind: "file" | "directory" = "file", drop?: Pick<TuiMouseEvent, "screenX" | "screenY">) {
     return this.runAction(async (id) => {
-      await validateFile(this.tree.root, path);
-      const text = ` ${formatReference(relative(this.tree.root, path))} `;
-      if (!this.ready(id)) return;
-      this.ctx.ui.pasteToEditor(text); this.host.leave();
+      if (kind === "file") await validateFile(this.tree.root, path);
+      else await validateDirectory(this.tree.root, path);
+      const rel = relative(this.tree.root, path);
+      const text = kind === "file" ? formatReference(rel) : formatPath(rel || ".");
+      if (!this.ready(id) || (drop && !this.host.isEditorAt(drop.screenX, drop.screenY))) return;
+      this.ctx.ui.pasteToEditor(` ${text} `); this.host.leave();
     });
   }
   private external(path = this.tree.selected) {
@@ -359,7 +369,7 @@ export class FileSidebar {
         this.child = undefined; this.externalDone = undefined; this.externalRunning = false;
         if (!this.disposed && this.host.alive && this.host.tui === tui) {
           tui.start(); this.host.setPaused(false); this.host.redraw();
-          // Pi 1.5.0 的 stop() 仍会保留待绘标记；强制排入恢复帧，避免普通请求被合并掉。
+          // 宿主 stop() 可能保留待绘标记；强制排入恢复帧，避免普通请求被合并掉。
           tui.requestRender(true);
           void this.tree.refresh([dirname(path)]);
         }
@@ -426,13 +436,14 @@ export class FileSidebar {
     });
     if (choice === "preview") await this.preview(path);
     else if (choice === "relative" || choice === "absolute") await this.copy(choice === "absolute", path);
-    else if (choice === "reference") await this.reference(path);
+    else if (choice === "reference") await this.insertPath(path);
     else if (choice === "external") await this.external(path);
     else if (choice === "toggle" && !this.disposed && this.host.canInteract) await this.tree.toggle(path);
   }
 
   private input(data: string) {
     if (!this.host.canInteract || !this.host.focused) return;
+    this.pressed = undefined;
     if (matchesKey(data, "ctrl+c") || matchesKey(data, ACTIVATE)) { this.cancelActions(); this.host.leave(); return; }
     if (this.host.resizing) {
       if (matchesKey(data, "escape")) this.host.finishResize(false);
@@ -461,7 +472,7 @@ export class FileSidebar {
     }
     else if (matchesKey(data, "space")) void this.menu();
     else if (data === "y") void this.copy();
-    else if (data === "a") void this.reference();
+    else if (data === "a") void this.insertPath();
     else if (data === "e") void this.external();
     else if (matchesKey(data, ".") || data === "。") this.tree.toggleHidden();
     else if (data === "r") void this.tree.refresh();
@@ -484,19 +495,34 @@ export class FileSidebar {
     return { handled: true as const, render: this.scroll.scrollTop !== before,
       target: { component: target, originX: event.screenX - event.x, originY: event.screenY - event.y, width: event.width, height: event.height } };
   }
+  private rowDrag(event: TuiMouseEvent) {
+    const press = this.pressed;
+    if (!press || event.button !== "left") return undefined;
+    // 同一格释放留给宿主的 click；拖放从起始行取路径，不从释放行取。
+    if (event.type === "release" && (press.screenX !== event.screenX || press.screenY !== event.screenY)) {
+      this.pressed = undefined; this.clickedPath = undefined;
+      const { path, kind } = press;
+      if ((kind === "file" || kind === "directory") && this.tree.node(path)?.kind === kind
+        && this.host.focused && this.host.isEditorAt(event.screenX, event.screenY)) void this.insertPath(path, kind, event);
+    }
+    return { handled: true, render: false };
+  }
   private mouse(event: TuiMouseEvent) {
+    if (event.type === "drag" || event.type === "release") return this.rowDrag(event);
     if (event.button !== "left" || (event.type !== "press" && event.type !== "click")) return undefined;
     if (!this.host.canInteract || this.host.resizing) return { handled: true, render: false };
     const row = this.frame[event.y]; // 原生 ScrollView 已把 y 转为内容坐标，不再加 scrollTop。
-    if (event.type === "press") this.pressed = row?.path;
-    if (event.type === "click") {
-      const path = this.pressed ?? row?.path;
-      const doubleClick = (event.clickCount ?? 1) >= 2 && this.clickedPath === path;
-      this.pressed = undefined; this.clickedPath = path;
-      if (path && this.tree.select(path) && row?.path === path) {
-        if (event.x === row.marker && this.tree.node(path)?.kind === "directory") void this.tree.toggle(path);
-        else if (doubleClick && this.tree.node(path)?.kind === "file") void this.preview(path);
-      }
+    if (event.type === "press") {
+      const node = row && this.tree.node(row.path);
+      this.pressed = node && { path: node.path, kind: node.kind, screenX: event.screenX, screenY: event.screenY };
+      return { handled: true, focus: true, capture: node !== undefined };
+    }
+    const path = this.pressed?.path ?? row?.path;
+    const doubleClick = (event.clickCount ?? 1) >= 2 && this.clickedPath === path;
+    this.pressed = undefined; this.clickedPath = path;
+    if (path && this.tree.select(path) && row?.path === path) {
+      if (event.x === row.marker && this.tree.node(path)?.kind === "directory") void this.tree.toggle(path);
+      else if (doubleClick && this.tree.node(path)?.kind === "file") void this.preview(path);
     }
     return { handled: true, focus: true };
   }
@@ -504,7 +530,7 @@ export class FileSidebar {
     const pending = this.externalDone;
     if (!this.disposed) {
       this.disposed = true; this.nameTip?.dispose(); this.cancelActions(); this.tree.dispose(); this.scroll.setScrollbar("hidden"); this.host.dispose();
-      this.frame = []; this.cache = undefined; this.pressed = undefined; this.clickedPath = undefined; this.held = undefined;
+      this.frame = []; this.cache = undefined; this.clickedPath = undefined;
     }
     // 会话替换等待旧编辑器和已确认的语言写入；旧结果不能操作新 renderer 或覆盖新偏好。
     return Promise.allSettled([this.languageSave, pending]).then(() => {});

@@ -2,9 +2,9 @@
 
 **[English](README.md)** | [简体中文](README.ZH.md)
 
-A native left-side file tree for Pi **>=1.5.0** fullscreen mode. Wide windows keep the Pi main UI, editor, and native conversation scrolling on the right. In narrow windows the tree stays hidden until opened manually, then temporarily overlays the left part of the conversation and retracts when you return to the editor. It uses the host renderer.
+A native left-side file tree for Pi **>=1.6.0** fullscreen mode. Wide windows keep the Pi main UI, editor, and native conversation scrolling on the right. In narrow windows the tree stays hidden until opened manually, then temporarily overlays the left part of the conversation and retracts when you return to the editor. It uses the host renderer.
 
-Version 0.3.3 requires stable Pi **>=1.5.0**; **Pi 1.4.x is no longer supported**. Working-directory switching belongs to the independent **pi-cd-workspace** extension; this package only provides the file sidebar. Formal TUI acceptance on a real terminal is not yet complete.
+Requires stable Pi **>=1.6.0**; Pi 1.5.x and earlier are not supported. Working-directory switching belongs to the independent **pi-cd-workspace** extension; this package only provides the file sidebar. Formal TUI acceptance on a real terminal is not yet complete.
 
 ## Installation
 
@@ -32,7 +32,7 @@ Local publishing uses `npm pack` to build a versioned package, unpacks it into P
 The script requires the development dependencies to be installed (run `npm install --ignore-scripts` first), runs the type check, then packs. It does not upload to npm, commit code, or auto-reload Pi.
 
 - The version is read from `package.json` and never auto-incremented; packages and manifests go to `artifacts/releases/<version>/`, the npm cache lives in `artifacts/npm-cache/`, and neither is committed.
-- By default it installs to `~/.pi/agent/local-packages/pi-file-sidebar/<version>`; if `PI_CODING_AGENT_DIR` is set, that directory is used instead. Automatic installation accepts stable Pi versions >=1.5.0 (build metadata is allowed; prereleases and malformed versions are rejected).
+- By default it installs to `~/.pi/agent/local-packages/pi-file-sidebar/<version>`; if `PI_CODING_AGENT_DIR` is set, that directory is used instead. Automatic installation accepts stable Pi versions >=1.6.0 (build metadata is allowed; prereleases and malformed versions are rejected).
 - An existing version directory with identical content is reused; differing content or a symlinked target is never overwritten. **After changing published content, bump the `package.json` version before publishing.**
 - Old registrations under the same install root are only removed after the new version is registered and the registration is confirmed to be persisted; old version files are kept, and installs in other locations or project-level registrations are not touched. Sidebar registrations with custom resource filters must be switched manually — the script never overwrites them.
 - On failure the script stops and preserves diagnostics; it does not change directory ownership or force-delete live locks. If old-registration cleanup fails, both old and new registrations may remain; resolve the issue and rerun the script, and do not `/reload` Pi until it succeeds.
@@ -47,7 +47,7 @@ The install directory is generated from the local versioned package. After insta
 
 The entry point is `extensions/index.ts`. The package only declares peerDependencies on the host and never ships a second copy of the Pi SDK.
 
-The development baseline is Pi **1.5.0**, with **1.5.2** as an additional verification target, on Node **24.22.2**, macOS Apple Silicon. Runtime and installation version checks accept stable **>=1.5.0** versions, with no upper-version pin; build metadata is allowed and prereleases/malformed versions are rejected. A passing version check is not a claim that every later host, platform, or terminal is verified: native layout and focus capability checks remain in place. Formal real-terminal acceptance is still pending. The tree is hidden in regular mode; RPC/print/JSON sessions never create a sidebar runtime or emit UI/ANSI. If the host's layout or focus capabilities are incompatible, or another extension takes over the root, this extension does not override its layout; use `status` to see the reason.
+Use Pi fullscreen mode with mouse reporting enabled for drag and drop. The tree is hidden in regular mode and does not run in RPC/print/JSON sessions. If the host lacks the required native layout or focus capabilities, or another extension takes over the layout, the sidebar yields; use `/file-sidebar status` to see why.
 
 If required host capabilities disappear after mounting, the sidebar cancels width adjustment, closes its own overlays and yields the layout. It restores the original editor only when focus can still be read and set. If the layout setter is unavailable, its owned wrapper becomes a main-UI-only pass-through instead of calling the missing method; an explicit `off` can retry restoration after the capability returns. Foreign layouts/focus are not overwritten. The retired sidebar stays disabled until reload; if the host also loses its focus APIs, automatic focus restoration cannot be guaranteed.
 
@@ -66,7 +66,7 @@ If required host capabilities disappear after mounting, the sidebar cancels widt
 
 The default activation key is **Ctrl+Shift+E**. User keybindings are never modified; if your terminal cannot distinguish that key or another extension conflicts with it, use the commands. The same shortcut inside the tree returns to the Pi input box.
 
-Below the docked display threshold (97 columns at the default width), `/file-sidebar`, `/file-sidebar focus`, and Ctrl+Shift+E open a temporary overlay on the left. The conversation keeps its full layout width behind it. Esc, Ctrl+C, the activation key, or inserting a reference returns to the editor and removes the overlay. Menus, previews, and help return to the tree first. Enlarging the window restores the usual side-by-side layout. A focused docked tree switches to the temporary overlay when the window shrinks; an unfocused docked tree hides until you open it manually again. If help, the action menu, or a preview is open while the window shrinks, the modal is not cancelled: the tree becomes a temporary overlay that stays hidden until the modal closes, then reappears (or re-docks once the window is wide again). If the window drops below **26 columns × 8 rows**, the overlay closes and an open modal is still cancelled. The overlay clamps its displayed width to leave a divider and at least one conversation column visible, without changing the confirmed width.
+Below the docked display threshold (97 columns at the default width), `/file-sidebar`, `/file-sidebar focus`, and Ctrl+Shift+E open a temporary overlay on the left. The conversation keeps its full layout width behind it. Esc, Ctrl+C, the activation key, or inserting a path returns to the editor and removes the overlay. Menus, previews, and help return to the tree first. Enlarging the window restores the usual side-by-side layout. A focused docked tree switches to the temporary overlay when the window shrinks; an unfocused docked tree hides until you open it manually again. If help, the action menu, or a preview is open while the window shrinks, the modal is not cancelled: the tree becomes a temporary overlay that stays hidden until the modal closes, then reappears (or re-docks once the window is wide again). If the window drops below **26 columns × 8 rows**, the overlay closes and an open modal is still cancelled. The overlay clamps its displayed width to leave a divider and at least one conversation column visible, without changing the confirmed width.
 
 ## Independent Workspace Extension
 
@@ -103,7 +103,11 @@ pi --no-extensions -e ./extensions/index.ts -e ../pi-cd-workspace/extensions/ind
 
 Once the file/directory action menu is open, **Enter or Space** executes the highlighted action through the same checks; clicking still works. This Space-to-confirm alias applies **only to this action menu**. In the tree, Space still opens the menu; the main editor, preview, help, width adjustment and Pi's own dialogs keep their existing key behavior. No global keybindings are changed.
 
-Single clicks only select; double-clicking the same file previews it. Directory expansion markers are clickable. The mouse wheel only scrolls the sidebar, never steals focus on hover, and wheel events at the edge never leak to the main conversation. In both docked and floating trees, the position scrollbar stays visible while the list is scrolled away from the top: it no longer fades after a pause. Returning to the top restores the host's short auto-hide delay; the bar hides immediately when all rows fit. Hovering/dragging can still reveal it at the top. The scrollbar supports dragging; files and the divider are not draggable.
+Single clicks only select; double-clicking the same file previews it. Directory expansion markers are clickable.
+
+**Drag to input:** Hold the left mouse button on a tree row and release it over the visible main input. A regular file inserts an `@` reference such as `@src/main.ts`; a folder inserts its path relative to the tree root, such as `src`, or `.` for the root itself. Spaces and quotes in names are handled by quoting the path when needed. The text goes at the current cursor without sending or using the clipboard. Dropping on the conversation, an overlay, or anywhere outside the input does not insert text.
+
+The mouse wheel only scrolls the sidebar, never steals focus on hover, and wheel events at the edge never leak to the main conversation. In both docked and floating trees, the position scrollbar stays visible while the list is scrolled away from the top: it no longer fades after a pause. Returning to the top restores the host's short auto-hide delay; the bar hides immediately when all rows fit. Hovering/dragging can still reveal it at the top. The scrollbar supports drag-scrolling.
 
 **PageUp/PageDown policy:** with normal tree focus, Pi's main conversation paging is preserved; the tree uses Ctrl+U/Ctrl+D. In the preview or help panel that captures focus, PageUp/PageDown control that panel, not the main conversation. The original behavior of Tab, Ctrl+B, etc. in the main input box is unchanged; undefined plain keys inside the tree are never written to the main draft.
 
@@ -186,7 +190,9 @@ Before reading any content, preview compares the opened file's device/inode iden
 
 Copying uses Pi's public `copyToClipboard()` with the raw path characters, never reusing sanitized UI strings. Directories and links can be copied.
 
-References re-validate the regular file before the action, insert at the current cursor via `pasteToEditor()`, and add boundary spaces on both sides. For example `@src/a.ts`, `@"docs/design notes.md"`. Paths containing quotes or backslashes are JSON-string encoded, reversibly; paths with control characters are explicitly rejected for reference — use copy instead. Directories and symlinks are never inserted as file references.
+References re-validate the regular file before the action, insert at the current cursor via `pasteToEditor()`, and add boundary spaces on both sides. For example `@src/a.ts`, `@"docs/design notes.md"`. Paths containing quotes or backslashes are JSON-string encoded, reversibly; paths with control characters are rejected for insertion — use Copy Path instead. Directories and symlinks are never inserted as file references.
+
+Dragging validates the file or folder again before inserting its path. Only regular files and directories can be dropped; use Copy Path for a symbolic link.
 
 A reference is draft text only, not an attachment upload; file actions never read contents into context or submit the draft. No `sendUserMessage` bridge or model API is used.
 
@@ -225,13 +231,13 @@ npm run typecheck
 node --import tsx --test tests/*.test.ts
 ```
 
-The local regressions use real Pi components with an in-memory terminal. They cover sidebar commands, menus, language switching and real preference saves, renderer/input routing, file replacement around preview open, external-editor cleanup, directory refresh, and selection-cache invalidation. Run source/test type checks and regressions against **Pi 1.5.0 and 1.5.2** in isolated dependency trees when changing host integration. Pi 1.4.x is tested only as a rejected version, not as a supported runtime. Tests remain local and are not included in Git commits or release packages; their results do not replace real-terminal acceptance.
+For host changes, use isolated dependency trees for **Pi 1.6.0 and 1.6.1**. Local tests are not shipped and do not replace real-terminal acceptance.
 
 ### Live Acceptance for Independent Extensions (Not Yet Done)
 
 Earlier split/co-loading checks and a blocked background PTY attempt were not real-terminal acceptance of this revision. Session replacement, reload, and coexistence with companion extensions still need the checks below.
 
-Run the live-acceptance sections on **Pi 1.5.0 and Pi 1.5.2**. Automated tests and background PTY smoke checks do not replace human real-terminal acceptance. Use disposable projects and an isolated `PI_CODING_AGENT_DIR`.
+Run the live-acceptance sections on **Pi 1.6.0 and Pi 1.6.1**. Automated tests and background PTY smoke checks do not replace human real-terminal acceptance. Use disposable projects and an isolated `PI_CODING_AGENT_DIR`.
 
 - Load each extension alone and both together in either order. Commands must be unambiguous; directory menus must not contain cd actions.
 - Open/cancel `/cd` at 80 and 120 columns: keep the sidebar root, selection, width, language, editor draft and focus unchanged. The picker must not allow Ctrl+Shift+E to steal focus or leak wheel events to the conversation.
@@ -244,6 +250,7 @@ Run the live-acceptance sections on **Pi 1.5.0 and Pi 1.5.2**. Automated tests a
 - At 80×24, confirm the tree starts hidden. Open it with the command and shortcut; check the conversation remains full width behind the left overlay. Esc, Ctrl+C, and the shortcut must retract it and preserve the original draft/cursor.
 - In both docked and floating trees, verify the selected path plus two complete hint rows at widths 24/31/32/48, in Chinese and English. The two full hint rows each use 32 display columns; narrower widths keep all six keys. At terminal heights 8/12/24, check that exactly height − 5 file rows fit, End/arrow movement reveals the last row, footer clicks do not select hidden files, and footer wheel events never scroll the conversation. Width adjustment must not change the tree height or trigger directory reads.
 - Open help, the menu, and a file preview; close each back to the same tree selection, then leave the tree. Insert a reference and confirm it returns to the unobstructed editor without sending.
+- At 80 and 120 columns, leave a draft with its cursor in the middle. Drag a file and a folder with spaces or quotes in their names onto the visible input; check `@` only for the file, correct relative paths, insertion at the existing cursor, and no submission. Drop on the conversation or on the left overlay and confirm the draft stays unchanged.
 - In file and directory action menus, confirm with both Enter and Space (including extended terminal key sequences); verify identical selection/cancel behavior and rejection of a busy external editor. Check the bilingual footer/help. Space must still only open the menu from the tree, and must not close preview/help, confirm width adjustment, or change Pi's own dialogs.
 - Scroll, click after scrolling, double-click a file, drag the scrollbar, and check wheel boundaries. In both docked and floating trees, move below the first visible page and wait at least 5 seconds: the thumb must remain visible. Arrow back to the top or press Home: the bar must auto-hide after the host's short delay unless hovered/dragged. Also test collapse, resize until all rows fit, off/on, and focus changes without losing the scroll position. PageUp/PageDown must still page the conversation under ordinary tree focus.
 - Test 26/40/80/96/97/120 columns, short windows, width confirmation/cancel, off/on, reload, and another extension taking over the root. Enlarging restores the docked layout; a focused docked tree shrinks into the floating overlay, an unfocused one hides. Test both languages and wide file names.

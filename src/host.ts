@@ -1,13 +1,20 @@
 import { VERSION, type CustomEditor, type ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { HStack, isViewportTUI, truncateToWidth, type Component, type OverlayHandle, type TUI } from "@earendil-works/pi-tui";
+import { Container, HStack, isViewportTUI, truncateToWidth, type Component, type OverlayBounds, type OverlayHandle, type TUI } from "@earendil-works/pi-tui";
 import { isSupportedPiVersion } from "./compat.ts";
 
-type NativeTUI = TUI & { layoutRoot?: Component; getFocusedComponent(): Component | null };
+type LayoutRect = { x: number; y: number; width: number; height: number };
+type LayoutBox = { component: Component; clip?: LayoutRect; children?: readonly LayoutBox[] };
+type NativeTUI = TUI & {
+  layoutRoot?: Component;
+  currentLayout?: { root?: LayoutBox; width: number; height: number };
+  renderedOverlayLayouts?: readonly OverlayBounds[];
+  getFocusedComponent(): Component | null;
+};
 export type HostReason = "disposed" | "incompatible" | "closed" | "regular" | "waiting" | "small" | "external" | "mounted" | "floating" | "takenOver";
 const PROBE = "pi-file-sidebar:host";
 export const ACTIVATE = "ctrl+shift+e";
 
-// Pi 1.5.0 的布局 getter 尚非公共契约；必要内部读取集中在本模块。
+// 布局 getter 尚非公共契约；必要的宿主内部读取集中在本模块。
 function getFocus(tui: NativeTUI | undefined): Component | null {
   return typeof tui?.getFocusedComponent === "function" ? tui.getFocusedComponent() : null;
 }
@@ -24,6 +31,10 @@ function contains(root: Component | undefined, target: Component | null): boolea
     if (Array.isArray(children)) pending.push(...children);
   }
   return false;
+}
+
+function inside(x: number, y: number, width: number, height: number) {
+  return x >= 0 && y >= 0 && x < width && y < height;
 }
 
 export class SidebarHost {
@@ -73,6 +84,23 @@ export class SidebarHost {
   get canInteract() {
     const focus = getFocus(this.raw);
     return this.visible && !this.blocked && !this.paused && (focus === this.target || (focus === this.editor && !!this.editor));
+  }
+  // 使用上次真正显示的几何，不手算输入框位置，也不向其他组件派发试探事件。
+  isEditorAt(screenX: number, screenY: number) {
+    const tui = this.raw, editor = this.editor, frame = tui?.currentLayout;
+    if (!this.canInteract || this.resizing || !editor || !tui || !frame?.root || frame.root.component !== this.wrapper
+      || frame.width !== tui.terminal.columns || frame.height !== tui.terminal.rows) return false;
+    const overlays = tui.renderedOverlayLayouts;
+    if (!Array.isArray(overlays) || overlays.some(({ col, row, width, height }) => inside(screenX - col, screenY - row, width, height))) return false;
+    const pending = [frame.root];
+    while (pending.length) {
+      const { component, clip, children } = pending.pop()!;
+      if (!clip || !inside(screenX - clip.x, screenY - clip.y, clip.width, clip.height)) continue;
+      // Pi 1.6 的输入区是单子项 Container；原生布局帧只记录该容器，不记录其中的编辑器。
+      if (component === editor || (component instanceof Container && component.children.length === 1 && component.children[0] === editor)) return true;
+      if (Array.isArray(children)) pending.push(...children);
+    }
+    return false;
   }
   get reason(): HostReason {
     if (this.disposed) return "disposed";
