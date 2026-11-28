@@ -36,7 +36,7 @@ const zh = {
   },
   host: {
     disposed: "已卸载",
-    incompatible: "宿主不兼容：需要 Pi >=1.6.0 及原生焦点/布局能力",
+    incompatible: "当前 Pi 宿主缺少原生焦点/布局能力",
     closed: "用户已关闭",
     regular: "仅 fullscreen 模式显示",
     waiting: "等待宿主布局",
@@ -178,7 +178,7 @@ const en: typeof zh = {
   },
   host: {
     disposed: "Unloaded",
-    incompatible: "Incompatible host: requires Pi >=1.6.0 and native focus/layout capabilities",
+    incompatible: "Incompatible host: native focus/layout capabilities are unavailable",
     closed: "Disabled by user",
     regular: "Only visible in fullscreen mode",
     waiting: "Waiting for host layout",

@@ -1,6 +1,5 @@
-import { VERSION, type CustomEditor, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { CustomEditor, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Container, HStack, isViewportTUI, truncateToWidth, type Component, type OverlayBounds, type OverlayHandle, type TUI } from "@earendil-works/pi-tui";
-import { isSupportedPiVersion } from "./compat.ts";
 
 type LayoutRect = { x: number; y: number; width: number; height: number };
 type LayoutBox = { component: Component; clip?: LayoutRect; children?: readonly LayoutBox[] };
@@ -96,7 +95,7 @@ export class SidebarHost {
     while (pending.length) {
       const { component, clip, children } = pending.pop()!;
       if (!clip || !inside(screenX - clip.x, screenY - clip.y, clip.width, clip.height)) continue;
-      // Pi 1.6 的输入区是单子项 Container；原生布局帧只记录该容器，不记录其中的编辑器。
+      // 原生输入区是单子项 Container；原生布局帧只记录该容器，不记录其中的编辑器。
       if (component === editor || (component instanceof Container && component.children.length === 1 && component.children[0] === editor)) return true;
       if (Array.isArray(children)) pending.push(...children);
     }
@@ -130,7 +129,7 @@ export class SidebarHost {
   inspect() {
     const tui = this.raw;
     if (!tui || this.disposed || this.paused) return;
-    if (!isSupportedPiVersion(VERSION) || typeof tui.getFocusedComponent !== "function"
+    if (typeof tui.getFocusedComponent !== "function"
       || typeof tui.setFocus !== "function" || typeof tui.hasOverlay !== "function" || typeof tui.showOverlay !== "function"
       || (tui.mode === "fullscreen" && (!isViewportTUI(tui) || typeof tui.setLayoutRoot !== "function"))) {
       this.retired = "incompatible";
