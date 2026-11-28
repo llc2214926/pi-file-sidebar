@@ -40,7 +40,7 @@ Pi 会把整个仓库克隆到 `~/.pi/agent/git/github.com/llc2214926/pi-file-si
 已解包的版本也可以手动注册：
 
 ```bash
-pi install ~/.pi/agent/local-packages/pi-file-sidebar/0.3.3
+pi install ~/.pi/agent/local-packages/pi-file-sidebar/0.4.0
 ```
 
 该安装目录由本地版本包生成。安装后在当前 Pi 执行 `/reload` 或重启 Pi。运行时使用独立安装副本，不依赖源码仓库，不需要 npm 账号。
