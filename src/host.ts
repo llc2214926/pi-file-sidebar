@@ -1,5 +1,5 @@
 import type { CustomEditor, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { Container, HStack, isViewportTUI, truncateToWidth, type Component, type OverlayBounds, type OverlayHandle, type TUI } from "@earendil-works/pi-tui";
+import { HStack, isViewportTUI, truncateToWidth, type Component, type OverlayBounds, type OverlayHandle, type TUI } from "@earendil-works/pi-tui";
 
 type LayoutRect = { x: number; y: number; width: number; height: number };
 type LayoutBox = { component: Component; clip?: LayoutRect; children?: readonly LayoutBox[] };
@@ -34,6 +34,11 @@ function contains(root: Component | undefined, target: Component | null): boolea
 
 function inside(x: number, y: number, width: number, height: number) {
   return x >= 0 && y >= 0 && x < width && y < height;
+}
+
+function overlayCovers(tui: NativeTUI, x: number, y: number): boolean {
+  const overlays = tui.renderedOverlayLayouts;
+  return !Array.isArray(overlays) || overlays.some(({ col, row, width, height }) => inside(x - col, y - row, width, height));
 }
 
 export class SidebarHost {
@@ -84,22 +89,17 @@ export class SidebarHost {
     const focus = getFocus(this.raw);
     return this.visible && !this.blocked && !this.paused && (focus === this.target || (focus === this.editor && !!this.editor));
   }
-  // 使用上次真正显示的几何，不手算输入框位置，也不向其他组件派发试探事件。
-  isEditorAt(screenX: number, screenY: number) {
-    const tui = this.raw, editor = this.editor, frame = tui?.currentLayout;
-    if (!this.canInteract || this.resizing || !editor || !tui || !frame?.root || frame.root.component !== this.wrapper
+  // 使用上次真正显示的主界面几何；侧栏、分隔线及遮挡浮层均不是可投放区域。
+  isMainAreaAt(screenX: number, screenY: number) {
+    const tui = this.raw, frame = tui?.currentLayout;
+    if (!this.canInteract || this.resizing || !tui || !frame?.root || frame.root.component !== this.wrapper
       || frame.width !== tui.terminal.columns || frame.height !== tui.terminal.rows) return false;
-    const overlays = tui.renderedOverlayLayouts;
-    if (!Array.isArray(overlays) || overlays.some(({ col, row, width, height }) => inside(screenX - col, screenY - row, width, height))) return false;
-    const pending = [frame.root];
-    while (pending.length) {
-      const { component, clip, children } = pending.pop()!;
-      if (!clip || !inside(screenX - clip.x, screenY - clip.y, clip.width, clip.height)) continue;
-      // 原生输入区是单子项 Container；原生布局帧只记录该容器，不记录其中的编辑器。
-      if (component === editor || (component instanceof Container && component.children.length === 1 && component.children[0] === editor)) return true;
-      if (Array.isArray(children)) pending.push(...children);
-    }
-    return false;
+    const children = frame.root.children;
+    if (!Array.isArray(children) || overlayCovers(tui, screenX, screenY)) return false;
+    // 主界面是自有 HStack 的直接子项，clip 已排除并排树和分隔线。
+    const clip = children.find(({ component }) => component === this.main)?.clip;
+    if (!clip || !inside(screenX - clip.x, screenY - clip.y, clip.width, clip.height)) return false;
+    return contains(this.main, this.editor);
   }
   get reason(): HostReason {
     if (this.disposed) return "disposed";

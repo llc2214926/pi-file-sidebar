@@ -336,7 +336,7 @@ export class FileSidebar {
       else await validateDirectory(this.tree.root, path);
       const rel = relative(this.tree.root, path);
       const text = kind === "file" ? formatReference(rel) : formatPath(rel || ".");
-      if (!this.ready(id) || (drop && !this.host.isEditorAt(drop.screenX, drop.screenY))) return;
+      if (!this.ready(id) || (drop && !this.host.isMainAreaAt(drop.screenX, drop.screenY))) return;
       this.ctx.ui.pasteToEditor(` ${text} `); this.host.leave();
     });
   }
@@ -511,7 +511,7 @@ export class FileSidebar {
     }
     const validKind = press.kind === "file" || press.kind === "directory";
     const droppable = validKind && this.tree.node(press.path)?.kind === press.kind
-      && this.host.isEditorAt(event.screenX, event.screenY);
+      && this.host.isMainAreaAt(event.screenX, event.screenY);
     this.dragTip.update({
       path: press.path, root: this.tree.root, kind: press.kind,
       screenX: event.screenX, screenY: event.screenY, droppable,
@@ -531,7 +531,7 @@ export class FileSidebar {
       this.clickedPath = undefined;
       const { path, kind } = press;
       if ((kind === "file" || kind === "directory") && this.tree.node(path)?.kind === kind
-        && this.host.focused && this.host.isEditorAt(event.screenX, event.screenY)) void this.insertPath(path, kind, event);
+        && this.host.focused && this.host.isMainAreaAt(event.screenX, event.screenY)) void this.insertPath(path, kind, event);
     }
     return { handled: true, render: false };
   }
