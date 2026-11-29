@@ -11,6 +11,7 @@ import { SidebarHelp } from "./help.ts";
 import { describeError, getMessages, isLanguage, SidebarError, type Language } from "./i18n.ts";
 import { saveLanguage } from "./language.ts";
 import { NameTooltip } from "./name-tooltip.ts";
+import { DragFeedback } from "./drag-feedback.ts";
 
 // 按住 ↑/↓ 的加速档位（毫秒）：1.1s 后每次跳 2 项，2.6s 后每次跳 3 项。
 // 只依赖终端自动重复，不额外监听 timer；松开后下一次按键的间隔超出窗口即复位。
@@ -53,6 +54,7 @@ export class FileSidebar {
   private languageSave: Promise<void> = Promise.resolve();
   private languageGeneration = 0;
   private nameTip?: NameTooltip;
+  private dragTip?: DragFeedback;
 
   constructor(private ctx: ExtensionContext, private language: Language = "zh",
     private persistLanguage: (language: Language) => Promise<void> = saveLanguage) {
@@ -99,7 +101,7 @@ export class FileSidebar {
     if (!visible) this.cancelActions();
     if (!this.canShowNameTip) this.nameTip?.hide();
     if (!focused || this.host.resizing || !this.host.canInteract) {
-      this.held = undefined; this.pressed = undefined;
+      this.held = undefined; this.clearDrag();
     }
     if (!visible || !this.host.floating) {
       this.scrollbarGrab = undefined; this.floatingScrollbar = undefined; this.scroll.setScrollbarActive(false);
@@ -189,7 +191,7 @@ export class FileSidebar {
       const result = this.rowDrag(event);
       if (result) return result;
     }
-    if (event.type === "press") this.pressed = undefined;
+    if (event.type === "press") this.clearDrag();
     if (!this.host.canInteract || this.host.resizing) return { handled: true };
     const bar = this.floatingScrollbar, y = event.y - HEADER_ROWS;
     const overBar = !!bar && event.x === event.width - 1 && y >= 0 && y < this.scroll.viewportHeight;
@@ -280,7 +282,7 @@ export class FileSidebar {
     }, EDITOR_STOP_GRACE_MS).unref();
   }
   private cancelActions() {
-    this.held = undefined; this.pressed = undefined; this.stopEditor();
+    this.held = undefined; this.clearDrag(); this.stopEditor();
     if (!this.acting && !this.closeModal) return;
     this.actionGeneration++; this.acting = false;
     const close = this.closeModal; this.closeModal = undefined; close?.();
@@ -443,7 +445,7 @@ export class FileSidebar {
 
   private input(data: string) {
     if (!this.host.canInteract || !this.host.focused) return;
-    this.pressed = undefined;
+    this.clearDrag();
     if (matchesKey(data, "ctrl+c") || matchesKey(data, ACTIVATE)) { this.cancelActions(); this.host.leave(); return; }
     if (this.host.resizing) {
       if (matchesKey(data, "escape")) this.host.finishResize(false);
@@ -495,12 +497,38 @@ export class FileSidebar {
     return { handled: true as const, render: this.scroll.scrollTop !== before,
       target: { component: target, originX: event.screenX - event.x, originY: event.screenY - event.y, width: event.width, height: event.height } };
   }
+  private clearDrag() {
+    this.pressed = undefined;
+    this.dragTip?.hide();
+  }
+  private updateDragTip(press: { path: string; kind: NodeKind }, event: TuiMouseEvent) {
+    const tui = this.host?.tui;
+    if (!tui || !this.host.canInteract || this.host.resizing) { this.dragTip?.hide(); return; }
+    this.nameTip?.hide();
+    if (this.dragTip?.tui !== tui) {
+      this.dragTip?.dispose();
+      this.dragTip = new DragFeedback(tui, () => this.ctx.ui.theme);
+    }
+    const validKind = press.kind === "file" || press.kind === "directory";
+    const droppable = validKind && this.tree.node(press.path)?.kind === press.kind
+      && this.host.isEditorAt(event.screenX, event.screenY);
+    this.dragTip.update({
+      path: press.path, root: this.tree.root, kind: press.kind,
+      screenX: event.screenX, screenY: event.screenY, droppable,
+    });
+  }
   private rowDrag(event: TuiMouseEvent) {
     const press = this.pressed;
     if (!press || event.button !== "left") return undefined;
+    const moved = press.screenX !== event.screenX || press.screenY !== event.screenY;
+    if (event.type === "drag") {
+      if (moved) this.updateDragTip(press, event);
+      return { handled: true, render: false };
+    }
     // 同一格释放留给宿主的 click；拖放从起始行取路径，不从释放行取。
-    if (event.type === "release" && (press.screenX !== event.screenX || press.screenY !== event.screenY)) {
-      this.pressed = undefined; this.clickedPath = undefined;
+    if (event.type === "release" && moved) {
+      this.clearDrag();
+      this.clickedPath = undefined;
       const { path, kind } = press;
       if ((kind === "file" || kind === "directory") && this.tree.node(path)?.kind === kind
         && this.host.focused && this.host.isEditorAt(event.screenX, event.screenY)) void this.insertPath(path, kind, event);
@@ -513,13 +541,14 @@ export class FileSidebar {
     if (!this.host.canInteract || this.host.resizing) return { handled: true, render: false };
     const row = this.frame[event.y]; // 原生 ScrollView 已把 y 转为内容坐标，不再加 scrollTop。
     if (event.type === "press") {
+      this.clearDrag();
       const node = row && this.tree.node(row.path);
       this.pressed = node && { path: node.path, kind: node.kind, screenX: event.screenX, screenY: event.screenY };
       return { handled: true, focus: true, capture: node !== undefined };
     }
     const path = this.pressed?.path ?? row?.path;
     const doubleClick = (event.clickCount ?? 1) >= 2 && this.clickedPath === path;
-    this.pressed = undefined; this.clickedPath = path;
+    this.clearDrag(); this.clickedPath = path;
     if (path && this.tree.select(path) && row?.path === path) {
       if (event.x === row.marker && this.tree.node(path)?.kind === "directory") void this.tree.toggle(path);
       else if (doubleClick && this.tree.node(path)?.kind === "file") void this.preview(path);
@@ -529,7 +558,7 @@ export class FileSidebar {
   dispose(): Promise<void> {
     const pending = this.externalDone;
     if (!this.disposed) {
-      this.disposed = true; this.nameTip?.dispose(); this.cancelActions(); this.tree.dispose(); this.scroll.setScrollbar("hidden"); this.host.dispose();
+      this.disposed = true; this.nameTip?.dispose(); this.dragTip?.dispose(); this.cancelActions(); this.tree.dispose(); this.scroll.setScrollbar("hidden"); this.host.dispose();
       this.frame = []; this.cache = undefined; this.clickedPath = undefined;
     }
     // 会话替换等待旧编辑器和已确认的语言写入；旧结果不能操作新 renderer 或覆盖新偏好。
