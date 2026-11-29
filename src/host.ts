@@ -1,5 +1,5 @@
 import type { CustomEditor, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { HStack, isViewportTUI, truncateToWidth, type Component, type OverlayBounds, type OverlayHandle, type TUI } from "@earendil-works/pi-tui";
+import { CURSOR_MARKER, HStack, isViewportTUI, renderFakeCursor, truncateToWidth, type Component, type OverlayBounds, type OverlayHandle, type TUI } from "@earendil-works/pi-tui";
 
 type LayoutRect = { x: number; y: number; width: number; height: number };
 type LayoutBox = { component: Component; clip?: LayoutRect; children?: readonly LayoutBox[] };
@@ -11,6 +11,7 @@ type NativeTUI = TUI & {
 };
 export type HostReason = "disposed" | "incompatible" | "closed" | "regular" | "waiting" | "small" | "external" | "mounted" | "floating" | "takenOver";
 const PROBE = "pi-file-sidebar:host";
+const [FAKE_CURSOR_START, FAKE_CURSOR_END] = renderFakeCursor("\0").split("\0");
 export const ACTIVATE = "ctrl+shift+e";
 
 // 布局 getter 尚非公共契约；必要的宿主内部读取集中在本模块。
@@ -47,6 +48,7 @@ export class SidebarHost {
   private wrapper?: HStack;
   private overlay?: OverlayHandle;
   private editor: Component | null = null;
+  private restoreEditorCursor?: () => void;
   private enabled = true;
   private disposed = false;
   private retired?: "incompatible" | "takenOver";
@@ -159,6 +161,7 @@ export class SidebarHost {
       if (this.main && typeof this.main.render === "function") { this.rememberEditor(); this.rebuild(); }
     }
     this.rememberEditor();
+    if (this.restoreEditorCursor && getFocus(tui) === this.editor) this.restoreEditorCursor();
     if (this.resizing && (!this.visible || !this.focused || this.blocked || this.width > this.maxWidth)) this.finishResize(false);
     // 模态结束后恢复先被隐藏的浮层；下方条件仍会按并排/焦点判断是否收起。
     if (this.overlay?.isHidden() && !this.blocked) this.overlay.setHidden(false);
@@ -246,7 +249,27 @@ export class SidebarHost {
     overlay?.hide();
   }
 
+  hideEditorCursor() {
+    const editor = this.editor, tui = this.raw;
+    if (!editor || !tui || !this.visible || this.restoreEditorCursor) return;
+    // Pi 失焦后仍绘制反显光标；只去掉原编辑器的光标标记，保留标记内的字和其他样式。
+    const render = editor.render, ownRender = Object.getOwnPropertyDescriptor(editor, "render");
+    const masked = (width: number) => {
+      const lines = render.call(editor, width);
+      if (this.restoreEditorCursor !== restore || getFocus(tui) === editor) return lines;
+      return lines.map((line) => line.replaceAll(CURSOR_MARKER, "").replaceAll(FAKE_CURSOR_START, "").replaceAll(FAKE_CURSOR_END, ""));
+    };
+    const restore = () => {
+      this.restoreEditorCursor = undefined;
+      if (editor.render !== masked) return; // 不覆盖其他扩展后装上的 render。
+      if (ownRender) Reflect.defineProperty(editor, "render", ownRender);
+      else Reflect.deleteProperty(editor, "render");
+    };
+    if (Reflect.defineProperty(editor, "render", { configurable: true, writable: true, value: masked })) this.restoreEditorCursor = restore;
+  }
+
   private release() {
+    this.restoreEditorCursor?.();
     if (this.raw && typeof this.raw.setFocus === "function" && getFocus(this.raw) === this.target) {
       this.raw.setFocus(contains(this.raw.layoutRoot ?? this.raw, this.editor) ? this.editor : null);
     }

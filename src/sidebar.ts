@@ -63,7 +63,11 @@ export class FileSidebar {
       // 行数组身份区分结构/状态变化；选择和滚动只请求帧，不清空全部行缓存。
       this.host?.redraw(false);
     });
-    this.rows = { focused: false, render: (width) => this.renderRows(width),
+    const sidebar = this;
+    this.rows = {
+      get focused() { return sidebar.host?.focused ?? false; },
+      set focused(value: boolean) { if (value) sidebar.host?.hideEditorCursor(); },
+      render: (width) => this.renderRows(width),
       invalidate: () => { this.cache = undefined; }, handleInput: (data) => this.input(data), handleMouse: (event) => this.mouse(event) };
     this.scroll = new TreeScrollView(this.rows, { follow: "none", overscroll: "contain", scrollbar: "auto" });
     // 宿主可能将边界残余滚动量回退到主对话；只在自己的组件消费 wheel。
