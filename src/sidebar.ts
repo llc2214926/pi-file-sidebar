@@ -41,6 +41,7 @@ export class FileSidebar {
   private frame: { path: string; marker: number }[] = [];
   private pressed?: { path: string; kind: NodeKind; screenX: number; screenY: number };
   private clickedPath?: string;
+  private clickedMarker = false;
   private held?: { key: "up" | "down"; since: number; last: number };
   private wasFocused = false;
   private disposed = false;
@@ -551,11 +552,13 @@ export class FileSidebar {
       return { handled: true, focus: true, capture: node !== undefined };
     }
     const path = this.pressed?.path ?? row?.path;
+    const previousClickWasMarker = this.clickedPath === path && this.clickedMarker;
     const doubleClick = (event.clickCount ?? 1) >= 2 && this.clickedPath === path;
-    this.clearDrag(); this.clickedPath = path;
+    this.clearDrag(); this.clickedPath = path; this.clickedMarker = path !== undefined && event.x === row?.marker;
     if (path && this.tree.select(path) && row?.path === path) {
-      if (event.x === row.marker && this.tree.node(path)?.kind === "directory") void this.tree.toggle(path);
-      else if (doubleClick && this.tree.node(path)?.kind === "file") void this.preview(path);
+      const node = this.tree.node(path);
+      if (node?.kind === "directory" && (doubleClick ? !previousClickWasMarker : event.x === row.marker)) void this.tree.toggle(path);
+      else if (doubleClick && node?.kind === "file") void this.preview(path);
     }
     return { handled: true, focus: true };
   }
