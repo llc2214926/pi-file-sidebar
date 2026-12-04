@@ -2,9 +2,9 @@
 
 **[English](README.md)** | [简体中文](README.ZH.md)
 
-A native left-side file tree for Pi **>=1.7.0** fullscreen mode. Wide windows keep the Pi main UI, editor, and native conversation scrolling on the right. In narrow windows the tree stays hidden until opened manually, then temporarily overlays the left part of the conversation and retracts when you return to the editor. It uses the host renderer.
+A native left-side file tree for Pi **>=1.8.0** fullscreen mode. Wide windows keep the Pi main UI, editor, and native conversation scrolling on the right. In narrow windows the tree stays hidden until opened manually, then temporarily overlays the left part of the conversation and retracts when you return to the editor. It uses the host renderer.
 
-Requires stable Pi **>=1.7.0**. Older releases are not supported. Working-directory switching belongs to the independent **pi-cd-workspace** extension; this package only provides the file sidebar. Formal TUI acceptance on a real terminal is not yet complete.
+Requires stable Pi **>=1.8.0**. Earlier releases are not supported. Working-directory switching belongs to the independent **pi-cd-workspace** extension; this package only provides the file sidebar. Formal TUI acceptance on a real terminal is not yet complete.
 
 ## Installation
 
@@ -32,7 +32,7 @@ Local publishing uses `npm pack` to build a versioned package, unpacks it into P
 The script requires the development dependencies to be installed (run `npm install --ignore-scripts` first), runs the type check, then packs. It does not upload to npm, commit code, or auto-reload Pi.
 
 - The version is read from `package.json` and never auto-incremented; packages and manifests go to `artifacts/releases/<version>/`, the npm cache lives in `artifacts/npm-cache/`, and neither is committed.
-- By default it installs to `~/.pi/agent/local-packages/pi-file-sidebar/<version>`; if `PI_CODING_AGENT_DIR` is set, that directory is used instead. Automatic installation accepts stable Pi versions >=1.7.0 (build metadata is allowed; prereleases and malformed versions are rejected).
+- By default it installs to `~/.pi/agent/local-packages/pi-file-sidebar/<version>`; if `PI_CODING_AGENT_DIR` is set, that directory is used instead. Automatic installation accepts stable Pi versions >=1.8.0 (build metadata is allowed; prereleases and malformed versions are rejected).
 - An existing version directory with identical content is reused; differing content or a symlinked target is never overwritten. **After changing published content, bump the `package.json` version before publishing.**
 - Old registrations under the same install root are only removed after the new version is registered and the registration is confirmed to be persisted; old version files are kept, and installs in other locations or project-level registrations are not touched. Sidebar registrations with custom resource filters must be switched manually — the script never overwrites them.
 - On failure the script stops and preserves diagnostics; it does not change directory ownership or force-delete live locks. If old-registration cleanup fails, both old and new registrations may remain; resolve the issue and rerun the script, and do not `/reload` Pi until it succeeds.
@@ -233,13 +233,13 @@ npm run typecheck
 node --import tsx --test tests/*.test.ts
 ```
 
-For host changes, use the **Pi 1.7.0** development baseline. Local tests are not shipped and do not replace real-terminal acceptance.
+For host changes, use the **Pi 1.8.0** development baseline. Local tests are not shipped and do not replace real-terminal acceptance.
 
 ### Live Acceptance for Independent Extensions (Not Yet Done)
 
 Earlier split/co-loading checks and a blocked background PTY attempt were not real-terminal acceptance of this revision. Session replacement, reload, and coexistence with companion extensions still need the checks below.
 
-Run the live-acceptance sections on **Pi 1.7.0**. Automated tests and background PTY smoke checks do not replace human real-terminal acceptance. Use disposable projects and an isolated `PI_CODING_AGENT_DIR`.
+Run the live-acceptance sections on **Pi 1.8.0**. Automated tests and background PTY smoke checks do not replace human real-terminal acceptance. Use disposable projects and an isolated `PI_CODING_AGENT_DIR`.
 
 - Load each extension alone and both together in either order. Commands must be unambiguous; directory menus must not contain cd actions.
 - Open/cancel `/cd` at 80 and 120 columns: keep the sidebar root, selection, width, language, editor draft and focus unchanged. The picker must not allow Ctrl+Shift+E to steal focus or leak wheel events to the conversation.

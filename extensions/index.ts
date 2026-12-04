@@ -7,7 +7,7 @@ import { loadLanguage, saveLanguage } from "../src/language.ts";
 import { displayText } from "../src/tree.ts";
 
 export default function fileSidebarExtension(pi: ExtensionAPI) {
-  if (!isSupportedPiVersion(VERSION)) throw new Error("pi-file-sidebar requires Pi >=1.7.0 (stable)");
+  if (!isSupportedPiVersion(VERSION)) throw new Error("pi-file-sidebar requires Pi >=1.8.0 (stable)");
   let runtime: FileSidebar | undefined;
   let generation = 0, disposal: Promise<void> = Promise.resolve();
   const stop = () => {

@@ -2,7 +2,7 @@
   "name": "pi-file-sidebar",
   "version": "0.4.1",
   "private": true,
-  "description": "Pi >=1.7.0 原生文件树；工作目录切换由独立 pi-cd-workspace 扩展提供",
+  "description": "Pi >=1.8.0 原生文件树；工作目录切换由独立 pi-cd-workspace 扩展提供",
   "type": "module",
   "keywords": ["pi-package"],
   "license": "MIT",
@@ -10,12 +10,12 @@
   "pi": { "extensions": ["./extensions/index.ts"] },
   "files": ["extensions", "src", "README.md", "LICENSE"],
   "peerDependencies": {
-    "@earendil-works/pi-coding-agent": ">=1.7.0",
-    "@earendil-works/pi-tui": ">=1.7.0"
+    "@earendil-works/pi-coding-agent": ">=1.8.0",
+    "@earendil-works/pi-tui": ">=1.8.0"
   },
   "devDependencies": {
-    "@earendil-works/pi-coding-agent": "1.7.0",
-    "@earendil-works/pi-tui": "1.7.0",
+    "@earendil-works/pi-coding-agent": "1.8.0",
+    "@earendil-works/pi-tui": "1.8.0",
     "@types/node": "24.10.0",
     "@xterm/headless": "5.5.0",
     "tsx": "4.20.6",
