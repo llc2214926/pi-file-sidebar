@@ -93,10 +93,13 @@ export class SidebarHost {
     const focus = getFocus(this.raw);
     return this.visible && !this.blocked && !this.paused && (focus === this.target || (focus === this.editor && !!this.editor));
   }
-  // 使用上次真正显示的主界面几何；侧栏、分隔线及遮挡浮层均不是可投放区域。
   isMainAreaAt(screenX: number, screenY: number) {
+    return !this.resizing && this.hitMainArea(screenX, screenY);
+  }
+  // 使用上次真正显示的主界面几何；侧栏、分隔线及遮挡浮层均不算主区域。
+  private hitMainArea(screenX: number, screenY: number) {
     const tui = this.raw, frame = tui?.currentLayout;
-    if (!this.canInteract || this.resizing || !tui || !frame?.root || frame.root.component !== this.wrapper
+    if (!this.canInteract || !tui || !frame?.root || frame.root.component !== this.wrapper
       || frame.width !== tui.terminal.columns || frame.height !== tui.terminal.rows) return false;
     const children = frame.root.children;
     if (!Array.isArray(children) || overlayCovers(tui, screenX, screenY)) return false;
@@ -197,6 +200,13 @@ export class SidebarHost {
       { component: divider, basis: 1, shrink: 0, visible },
       { component: this.main, basis: 0, grow: 1, minSize: 1 },
     ]);
+    // 子组件先处理原生事件，只接收未处理的单击；不截获滚轮、选字拖动或文件拖放。
+    const root: Component = this.wrapper;
+    root.handleMouse = (event) => {
+      if (event.type !== "click" || event.button !== "left" || !this.focused || !this.hitMainArea(event.screenX, event.screenY)) return undefined;
+      this.leave();
+      return { handled: true };
+    };
     tui.setLayoutRoot(this.wrapper);
   }
 
