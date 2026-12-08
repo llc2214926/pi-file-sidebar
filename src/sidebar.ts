@@ -2,7 +2,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { basename, dirname, relative } from "node:path";
 import { getSelectListTheme, type ExtensionContext, type ToolResultEvent } from "@earendil-works/pi-coding-agent";
 import { Container, ScrollView, SelectList, TruncatedText, VStack, matchesKey, truncateToWidth, visibleWidth, type Component, type TuiMouseEvent } from "@earendil-works/pi-tui";
-import { copyPath, formatPath, formatReference, parseEditorCommand, readEditorCommand, resolveToolPath, validateDirectory, validateFile } from "./actions.ts";
+import { copyPath, formatPath, formatReference, launchFileAction, parseEditorCommand, readEditorCommand, resolveToolPath, supportsDefaultOpen, supportsReveal, validateDirectory, validateFile } from "./actions.ts";
 import { ACTIVATE, SidebarHost } from "./host.ts";
 import { FileTree, displayText, isWithin, type NodeKind, type TreeRow } from "./tree.ts";
 import { readPreview, TextPreview } from "./preview.ts";
@@ -74,8 +74,10 @@ export class FileSidebar {
     // 宿主可能将边界残余滚动量回退到主对话；只在自己的组件消费 wheel。
     this.scroll.handleMouse = (event) => this.wheel(event, this.scroll);
     const text = (lines: (width: number) => string[]): Component => ({ render: (width) => lines(width).map((line) => truncateToWidth(line, width)), invalidate() {} });
+    const header = text(() => [this.ctx.ui.theme.fg("accent", `[‹] ${this.texts.title} · ${this.texts.switchHint}${this.tree.showHidden ? this.texts.hidden : ""}`), displayText(basename(this.tree.root) || this.tree.root)]);
+    header.handleMouse = (event) => this.headerMouse(event);
     this.panel = new VStack([
-      { component: text(() => [this.ctx.ui.theme.fg("accent", `${this.texts.title} · ${this.texts.switchHint}${this.tree.showHidden ? this.texts.hidden : ""}`), displayText(basename(this.tree.root) || this.tree.root)]), basis: HEADER_ROWS, shrink: 0 },
+      { component: header, basis: HEADER_ROWS, shrink: 0 },
       { component: this.scroll, basis: 0, grow: 1, minSize: 1 },
       { component: text((width) => this.renderFooter(width)), basis: FOOTER_ROWS, shrink: 0 },
     ]);
@@ -83,7 +85,7 @@ export class FileSidebar {
     this.host = new SidebarHost(ctx, this.panel, this.rows, () => this.hostChanged(), {
       render: (width) => this.renderFloating(width), invalidate: () => this.panel.invalidate(),
       handleMouse: (event) => this.floatingMouse(event),
-    });
+    }, () => this.texts.openSidebar);
   }
 
   get scrollTop() { return this.scroll.scrollTop; }
@@ -189,8 +191,16 @@ export class FileSidebar {
     return [...this.panel.children[0]!.render(width), ...body, ...this.panel.children[2]!.render(width)];
   }
 
+  private headerMouse(event: TuiMouseEvent) {
+    if (event.y !== 0 || event.x < 0 || event.x >= 3 || event.button !== "left") return undefined;
+    if (event.type === "click") this.host.toggleVisibility();
+    return { handled: true };
+  }
+
   private floatingMouse(event: TuiMouseEvent) {
     if (event.type === "wheel") return this.wheel(event, this.panel);
+    const header = this.headerMouse(event);
+    if (header) return header;
     // 捕获的树行手势可越出浮层；先处理它，不误交给滚动条或页脚。
     if (event.type === "drag" || event.type === "release") {
       const result = this.rowDrag(event);
@@ -335,6 +345,16 @@ export class FileSidebar {
       }
     });
   }
+  private fileAction(path: string, kind: NodeKind | undefined, action: "defaultOpen" | "reveal") {
+    if (kind !== "file" && kind !== "directory") return;
+    return this.runAction(async (id) => {
+      if (!await launchFileAction(this.tree.root, path, kind, action, () => this.ready(id))) return;
+      if (!this.currentAction(id)) return;
+      const message = action === "defaultOpen" ? this.texts.menu.defaultOpenStarted
+        : process.platform === "win32" ? this.texts.menu.revealWindowsStarted : this.texts.menu.revealMacStarted;
+      this.ctx.ui.notify(message, "info");
+    });
+  }
   private insertPath(path = this.tree.selected, kind: "file" | "directory" = "file", drop?: Pick<TuiMouseEvent, "screenX" | "screenY">) {
     return this.runAction(async (id) => {
       if (kind === "file") await validateFile(this.tree.root, path);
@@ -400,6 +420,9 @@ export class FileSidebar {
           const items = [
             ...(kind === "directory" ? [{ value: "toggle", label: text.toggle }] : []),
             ...(kind === "file" ? [{ value: "preview", label: text.preview }] : []),
+            ...(kind === "file" && supportsDefaultOpen() ? [{ value: "defaultOpen", label: text.defaultOpen }] : []),
+            ...(supportsReveal() && (kind === "file" || kind === "directory")
+              ? [{ value: "reveal", label: process.platform === "win32" ? text.revealWindows : text.revealMac }] : []),
             { value: "relative", label: text.relative }, { value: "absolute", label: text.absolute },
             ...(kind === "file" ? [{ value: "reference", label: text.reference },
               { value: "external", label: this.ctx.isIdle() ? text.external : text.externalBusy }] : []),
@@ -442,6 +465,8 @@ export class FileSidebar {
       if (this.currentAction(id)) choice = result;
     });
     if (choice === "preview") await this.preview(path);
+    else if (choice === "defaultOpen") await this.fileAction(path, kind, "defaultOpen");
+    else if (choice === "reveal") await this.fileAction(path, kind, "reveal");
     else if (choice === "relative" || choice === "absolute") await this.copy(choice === "absolute", path);
     else if (choice === "reference") await this.insertPath(path);
     else if (choice === "external") await this.external(path);

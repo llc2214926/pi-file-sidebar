@@ -40,7 +40,7 @@ The script requires the development dependencies to be installed (run `npm insta
 An unpacked version can also be registered manually:
 
 ```bash
-pi install ~/.pi/agent/local-packages/pi-file-sidebar/0.4.1
+pi install ~/.pi/agent/local-packages/pi-file-sidebar/0.5.0
 ```
 
 The install directory is generated from the local versioned package. After installing, run `/reload` in the current Pi or restart Pi. Runtime uses the standalone installed copy, does not depend on the source repository, and needs no npm account.
@@ -57,7 +57,7 @@ If required host capabilities disappear after mounting, the sidebar cancels widt
 |---|---|
 | `/file-sidebar`, `/file-sidebar focus` | Show the tree and enter tree focus; use a temporary left overlay in narrow windows |
 | `/file-sidebar on` | Enable automatic display without taking focus; stays hidden in narrow windows |
-| `/file-sidebar off` | Close, cancel unconfirmed actions/modals, and restore the main UI |
+| `/file-sidebar off` | Hide the sidebar, cancel unconfirmed actions/modals, and restore the main UI; the top-left button can reopen it |
 | `/file-sidebar refresh` | Refresh loaded, visible, expanded directories; dirty expanded descendants resume when an ancestor is reopened |
 | `/file-sidebar width 32` | Set this runtime's width; integers 24–48; narrow windows hide the docked tree and clamp an open temporary overlay to fit |
 | `/file-sidebar lang zh`, `/file-sidebar lang en` | Switch the whole sidebar between Chinese and English and save the choice |
@@ -66,7 +66,7 @@ If required host capabilities disappear after mounting, the sidebar cancels widt
 
 The default activation key is **Ctrl+Shift+E**. User keybindings are never modified; if your terminal cannot distinguish that key or another extension conflicts with it, use the commands. The same shortcut inside the tree returns to the Pi input box. Focusing the tree with the keyboard or mouse hides the input cursor. It stays hidden in sidebar menus, help, and previews, and reappears when you return to the editor. Switching focus alone leaves your draft and insertion point unchanged.
 
-Below the docked display threshold (97 columns at the default width), `/file-sidebar`, `/file-sidebar focus`, and Ctrl+Shift+E open a temporary overlay on the left. The conversation keeps its full layout width behind it. Esc, Ctrl+C, the activation key, or inserting a path returns to the editor and removes the overlay. Menus, previews, and help return to the tree first. Enlarging the window restores the usual side-by-side layout. A focused docked tree switches to the temporary overlay when the window shrinks; an unfocused docked tree hides until you open it manually again. If help, the action menu, or a preview is open while the window shrinks, the modal is not cancelled: the tree becomes a temporary overlay that stays hidden until the modal closes, then reappears (or re-docks once the window is wide again). If the window drops below **26 columns × 8 rows**, the overlay closes and an open modal is still cancelled. The overlay clamps its displayed width to leave a divider and at least one conversation column visible, without changing the confirmed width.
+Below the docked display threshold (97 columns at the default width), `/file-sidebar`, `/file-sidebar focus`, and Ctrl+Shift+E open a temporary overlay on the left. Whenever the sidebar is hidden and the terminal can display it (at least 26 columns × 8 rows), a clickable `≡ Files` button appears in the top-left corner. Clicking it opens the docked sidebar in wide windows or the left overlay in narrow windows. Click `‹` in the tree header to collapse it again. The conversation keeps its full layout width behind it. Esc, Ctrl+C, the activation key, or inserting a path returns to the editor and removes the overlay. Menus, previews, and help return to the tree first. Enlarging the window restores the usual side-by-side layout. A focused docked tree switches to the temporary overlay when the window shrinks; an unfocused docked tree hides until you open it manually again, or click the top-left button. If help, the action menu, or a preview is open while the window shrinks, the modal is not cancelled: the tree becomes a temporary overlay that stays hidden until the modal closes, then reappears (or re-docks once the window is wide again). If the window drops below **26 columns × 8 rows**, the overlay closes and an open modal is still cancelled. The overlay clamps its displayed width to leave a divider and at least one conversation column visible, without changing the confirmed width.
 
 ## Independent Workspace Extension
 
@@ -90,6 +90,7 @@ pi --no-extensions -e ./extensions/index.ts -e ../pi-cd-workspace/extensions/ind
 | Ctrl+U / Ctrl+D | Half-page movement inside the tree |
 | Enter | Expand/collapse directories; read-only preview for regular files |
 | Space | Native action menu, selectable via keyboard and mouse |
+| Mouse: top-left `≡ Files`; header `‹` | Open a hidden sidebar; collapse the visible tree |
 | y | Copy the relative path; the absolute path is in the menu |
 | a | Insert a file reference, return to the main input box, do not send |
 | e | Launch the external editor for the selected file when Pi is idle |
@@ -101,7 +102,7 @@ pi --no-extensions -e ./extensions/index.ts -e ../pi-cd-workspace/extensions/ind
 | [ / ] | Page the full-name bubble when its content overflows; does not move the tree selection |
 | Esc / Ctrl+C | Return to the original Pi input object and retract a temporary overlay; drafts are kept and the agent is not interrupted |
 
-Once the file/directory action menu is open, **Enter or Space** executes the highlighted action through the same checks; clicking still works. This Space-to-confirm alias applies **only to this action menu**. In the tree, Space still opens the menu; the main editor, preview, help, width adjustment and Pi's own dialogs keep their existing key behavior. No global keybindings are changed.
+Once the file/directory action menu is open, **Enter or Space** executes the highlighted action through the same checks; clicking still works. Files also offer read-only preview, default-app opening, and (on Windows/macOS) reveal in the platform file manager. This Space-to-confirm alias applies **only to this action menu**. In the tree, Space still opens the menu; the main editor, preview, help, width adjustment and Pi's own dialogs keep their existing key behavior. No global keybindings are changed.
 
 Single clicks only select; double-clicking the same file previews it, while double-clicking a folder expands or collapses it. Directory expansion markers remain clickable.
 
@@ -192,6 +193,10 @@ Before reading any content, preview compares the opened file's device/inode iden
 
 Copying uses Pi's public `copyToClipboard()` with the raw path characters, never reusing sanitized UI strings. Directories and links can be copied.
 
+### Open and Reveal
+
+The file menu's **Open with default app** launches the selected regular file with the OS association (`open` on macOS, Explorer on Windows, or `xdg-open` on Linux). **Open containing folder** (Windows) or **Show in Finder** (macOS) selects the file/folder in its native file manager. These commands use `spawn()` without a shell, validate the path immediately before launch, and reject symlinks.
+
 References re-validate the regular file before the action, insert at the current cursor via `pasteToEditor()`, and add boundary spaces on both sides. For example `@src/a.ts`, `@"docs/design notes.md"`. Paths containing quotes or backslashes are JSON-string encoded, reversibly; paths with control characters are rejected for insertion — use Copy Path instead. Directories and symlinks are never inserted as file references.
 
 Dragging validates the file or folder again before inserting its path. Only regular files and directories can be dropped; use Copy Path for a symbolic link.
@@ -220,7 +225,7 @@ Refresh sources: first show/expand, manual refresh, re-entering the tree, succes
 
 Selection-only moves reuse the other rows and restyle just the old and new selected rows; scrolling does not clear that cache. Structure, file state, width, language, and theme changes still invalidate the affected rendering. Selection movement and scrolling do not reread directories.
 
-**There is no watcher.** External changes are not guaranteed to appear immediately; use r or re-enter the sidebar to refresh. The sidebar itself never creates, renames, moves, deletes, or saves project files; only the external editor the user explicitly launched can modify target files. Language switching writes only the extension's dedicated preference file above. The only writes owned by the sidebar are its language preference; it does not write or archive Pi session files.
+**There is no watcher.** External changes are not guaranteed to appear immediately; use r or re-enter the sidebar to refresh. The sidebar itself never creates, renames, moves, deletes, or saves project files; an external editor or the default app the user explicitly opened may modify the selected file. Language switching writes only the extension's dedicated preference file above. The only writes owned by the sidebar are its language preference; it does not write or archive Pi session files.
 
 ## Development
 
@@ -249,12 +254,12 @@ Run the live-acceptance sections on **Pi 1.8.0**. Automated tests and background
 
 ### Live Acceptance for Narrow Windows (Not Yet Done)
 
-- At 80 and 120 columns, place the cursor on a wide character in a draft, outside the area the narrow overlay will cover. Focus the tree with the keyboard or mouse: the cursor should disappear but the character should remain visible. Open and close the sidebar menu; the input cursor should stay hidden. Press Esc to return to the editor, then type a character to check that the cursor reappeared at the same insertion point.
+- At 80 and 120 columns, click `‹` in the tree header to collapse the sidebar, then click `≡ Files` at the top-left to reopen it. Check the tree focus and editor draft/cursor after each change. Place the cursor on a wide character in a draft, outside the area the narrow overlay will cover. Focus the tree with the keyboard or mouse: the cursor should disappear but the character should remain visible. Open and close the sidebar menu; the input cursor should stay hidden. Press Esc to return to the editor, then type a character to check that the cursor reappeared at the same insertion point.
 - At 80×24, confirm the tree starts hidden. Open it with the command and shortcut; check the conversation remains full width behind the left overlay. Esc, Ctrl+C, and the shortcut must retract it and preserve the original draft/cursor.
 - In both docked and floating trees, verify the selected path plus two complete hint rows at widths 24/31/32/48, in Chinese and English. The two full hint rows each use 32 display columns; narrower widths keep all six keys. At terminal heights 8/12/24, check that exactly height − 5 file rows fit, End/arrow movement reveals the last row, footer clicks do not select hidden files, and footer wheel events never scroll the conversation. Width adjustment must not change the tree height or trigger directory reads.
 - Open help, the menu, and a file preview; close each back to the same tree selection, then leave the tree. Insert a reference and confirm it returns to the unobstructed editor without sending.
 - At 80 and 120 columns, leave a draft with its cursor in the middle. Drag a file and a folder with spaces or quotes in their names onto both the conversation/output pane and the input; confirm the badge follows the pointer and highlights over either unobstructed main-area target (`[+ @...]` / `[+ ...]`), `@` is added only for files, paths insert at the existing editor cursor without sending, and the badge disappears on release or Esc. Drag a symlink, then drop a regular file on the sidebar, divider, or an overlay; in each case the draft should stay unchanged.
-- In file and directory action menus, confirm with both Enter and Space (including extended terminal key sequences); verify identical selection/cancel behavior and rejection of a busy external editor. Check the bilingual footer/help. Space must still only open the menu from the tree, and must not close preview/help, confirm width adjustment, or change Pi's own dialogs.
+- In file and directory action menus, confirm with both Enter and Space (including extended terminal key sequences); verify identical selection/cancel behavior and rejection of a busy external editor. Open a file with its default app and reveal files/folders in Explorer or Finder, including names with spaces; symlinks must be rejected. Check the bilingual footer/help. Space must still only open the menu from the tree, and must not close preview/help, confirm width adjustment, or change Pi's own dialogs.
 - Scroll, click after scrolling, double-click a file and a folder, drag the scrollbar, and check wheel boundaries. In both docked and floating trees, move below the first visible page and wait at least 5 seconds: the thumb must remain visible. Arrow back to the top or press Home: the bar must auto-hide after the host's short delay unless hovered/dragged. Also test collapse, resize until all rows fit, off/on, and focus changes without losing the scroll position. PageUp/PageDown must still page the conversation under ordinary tree focus.
 - Test 26/40/80/96/97/120 columns, short windows, width confirmation/cancel, off/on, reload, and another extension taking over the root. Enlarging restores the docked layout; a focused docked tree shrinks into the floating overlay, an unfocused one hides. Test both languages and wide file names.
 - In the file tree, repeatedly shrink from 120 columns through 97/96/80/40/26, then enlarge again. At each width, use ↑/↓ to alternate between a truncated long name and a short name. The bubble must appear/disappear without a `name-tooltip` geometry exception, stale content or lost focus. Also close/disable the sidebar with a bubble visible and confirm no overlay remains.

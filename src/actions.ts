@@ -1,3 +1,4 @@
+import { spawn, type ChildProcess } from "node:child_process";
 import type { BigIntStats } from "node:fs";
 import { lstat, readFile, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -64,6 +65,59 @@ export async function copyPath(root: string, path: string, absolute: boolean, is
   if (!isCurrent()) return false;
   await clipboard(absolute ? path : relative(root, path) || ".");
   return true;
+}
+
+export type FileManagerAction = "defaultOpen" | "reveal";
+
+export function supportsReveal(platform = process.platform) {
+  return platform === "win32" || platform === "darwin";
+}
+
+export function supportsDefaultOpen(platform = process.platform) {
+  return platform === "win32" || platform === "darwin" || platform === "linux";
+}
+
+export function fileManagerCommand(path: string, action: FileManagerAction, platform = process.platform) {
+  if (action === "reveal") {
+    if (platform === "win32") return { command: "explorer.exe", args: [`/select,${path}`] };
+    if (platform === "darwin") return { command: "open", args: ["-R", path] };
+    return undefined;
+  }
+  if (platform === "win32") return { command: "explorer.exe", args: [path] };
+  if (platform === "darwin") return { command: "open", args: [path] };
+  if (platform === "linux") return { command: "xdg-open", args: [path] };
+  return undefined;
+}
+
+/** 通过系统文件管理器启动用户明确选择的打开/定位动作，不经 shell 执行。 */
+export async function launchFileAction(root: string, path: string, kind: "file" | "directory", action: FileManagerAction,
+  isCurrent: () => boolean, platform = process.platform, launch: typeof spawn = spawn): Promise<boolean> {
+  if (action === "defaultOpen" && kind !== "file") throw new SidebarError("fileOnly");
+  const target = kind === "file" ? await validateFile(root, path) : await validateDirectory(root, path);
+  const invocation = fileManagerCommand(target.path, action, platform);
+  if (!invocation || !isCurrent()) return false;
+  await new Promise<void>((resolve, reject) => {
+    let child: ChildProcess;
+    try { child = launch(invocation.command, invocation.args, { cwd: root, stdio: "ignore", shell: false }); }
+    catch { reject(new SidebarError("fileManagerLaunchFailed")); return; }
+    let spawned = false, settled = false;
+    const cleanup = () => { child.off("error", onError); child.off("spawn", onSpawn); child.off("close", onClose); };
+    const fail = () => { if (settled) { cleanup(); return; } settled = true; cleanup(); reject(new SidebarError("fileManagerLaunchFailed")); };
+    const succeed = () => { if (settled) { cleanup(); return; } settled = true; cleanup(); resolve(); };
+    const onError = () => fail();
+    const onSpawn = () => {
+      spawned = true;
+      if (platform === "win32") { child.unref(); settled = true; resolve(); }
+    };
+    const onClose = (code: number | null) => {
+      if (platform === "win32") { if (spawned) cleanup(); else fail(); return; }
+      if (code === 0) succeed(); else fail();
+    };
+    child.once("error", onError);
+    child.once("spawn", onSpawn);
+    child.once("close", onClose);
+  });
+  return isCurrent();
 }
 
 /** 只解析 argv；不执行 shell、变量插值、管道或重定向。 */

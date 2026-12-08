@@ -1,6 +1,6 @@
 {
   "name": "pi-file-sidebar",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "private": true,
   "description": "Pi >=1.8.0 原生文件树；工作目录切换由独立 pi-cd-workspace 扩展提供",
   "type": "module",

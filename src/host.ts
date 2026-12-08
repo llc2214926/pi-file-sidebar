@@ -47,6 +47,8 @@ export class SidebarHost {
   private main?: Component;
   private wrapper?: HStack;
   private overlay?: OverlayHandle;
+  private openButton?: OverlayHandle;
+  private buttonRoot?: Component;
   private editor: Component | null = null;
   private restoreEditorCursor?: () => void;
   private enabled = true;
@@ -63,7 +65,7 @@ export class SidebarHost {
   private signature = "";
 
   constructor(private ctx: ExtensionContext, private panel: Component, private target: Component, private onChange: () => void,
-    private floatingPanel: Component) {
+    private floatingPanel: Component, private openButtonText: () => string = () => "≡ Files") {
     ctx.ui.setWidget(PROBE, (tui) => {
       const binding = ++this.binding;
       this.raw = tui as NativeTUI;
@@ -158,7 +160,9 @@ export class SidebarHost {
     }
     if (!this.wrapper && this.enabled) {
       this.main = tui.layoutRoot;
-      if (this.main && typeof this.main.render === "function") { this.rememberEditor(); this.rebuild(); }
+      if (this.main && typeof this.main.render === "function") {
+        this.buttonRoot = this.main; this.rememberEditor(); this.rebuild();
+      }
     }
     this.rememberEditor();
     if (this.restoreEditorCursor && getFocus(tui) === this.editor) this.restoreEditorCursor();
@@ -196,13 +200,50 @@ export class SidebarHost {
     tui.setLayoutRoot(this.wrapper);
   }
 
+  private shouldShowOpenButton() {
+    const tui = this.raw;
+    return !!tui && this.alive && !this.paused && this.blocked === 0
+      && tui.mode === "fullscreen" && !!this.buttonRoot && tui.layoutRoot === (this.wrapper ?? this.buttonRoot)
+      && this.fitsOverlay && !this.visible && getFocus(tui) === this.editor;
+  }
+
+  private syncOpenButton() {
+    if (!this.shouldShowOpenButton()) {
+      const button = this.openButton; this.openButton = undefined; button?.hide();
+      return;
+    }
+    if (this.openButton) return;
+    const component: Component = {
+      render: (width) => [truncateToWidth(this.ctx.ui.theme.fg("accent", `[ ${this.openButtonText()} ]`), width)],
+      handleMouse: (event) => {
+        if (event.type === "click" && event.button === "left" && this.shouldShowOpenButton()) this.toggleVisibility();
+        return event.type === "click" || event.type === "press" || event.type === "release" ? { handled: true } : undefined;
+      },
+      invalidate() {},
+    };
+    this.openButton = this.raw!.showOverlay(component, {
+      nonCapturing: true, anchor: "top-left", margin: 0, width: 12, maxHeight: 1,
+      visible: () => this.shouldShowOpenButton(),
+    });
+  }
+
   private emit(force = false) {
+    this.syncOpenButton();
     const state = [this.reason, this.width, this.resizing, this.visible, this.focused, this.blocked].join("|");
     if (!force && state === this.signature) return;
     this.signature = state;
     this.panel.invalidate();
     this.raw?.requestRender();
     this.onChange();
+  }
+
+  toggleVisibility() {
+    this.inspect();
+    const focus = getFocus(this.raw);
+    if (!this.alive || this.blocked || this.paused || !this.fitsOverlay
+      || (focus !== this.target && (focus !== this.editor || !this.editor))) return;
+    if (this.visible) this.setEnabled(false);
+    else this.enter();
   }
 
   enter(toggle = false): boolean {
@@ -321,7 +362,9 @@ export class SidebarHost {
   redraw(invalidate = true) { if (invalidate) this.panel.invalidate(); this.raw?.requestRender(); }
 
   private detach() {
-    this.closeOverlay(); this.release();
+    this.closeOverlay();
+    const button = this.openButton; this.openButton = undefined; button?.hide();
+    this.release();
     this.wasVisible = false;
     if (this.wrapper && this.raw && this.raw.layoutRoot === this.wrapper) {
       if (isViewportTUI(this.raw) && typeof this.raw.setLayoutRoot === "function") this.raw.setLayoutRoot(this.main);
