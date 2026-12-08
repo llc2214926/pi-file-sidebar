@@ -79,7 +79,7 @@ export class FileSidebar {
       const state = root?.state === "loading" ? text.loading : root?.error ? ` (${displayText(text.directoryError(root.error.code))})`
         : root?.state === "loaded" && !this.tree.rows().length ? text.emptyDirectory : "";
       const label = displayText(basename(this.tree.root) || this.tree.root) + state;
-      return [this.ctx.ui.theme.fg("accent", `[‹] ${text.title} · ${text.switchHint}${this.tree.showHidden ? text.hidden : ""}`),
+      return [this.ctx.ui.theme.fg("accent", `${this.titleButton} · ${text.switchHint}${this.tree.showHidden ? text.hidden : ""}`),
         root?.error ? this.ctx.ui.theme.fg("error", label) : label];
     });
     header.handleMouse = (event) => this.headerMouse(event);
@@ -98,6 +98,7 @@ export class FileSidebar {
   get scrollTop() { return this.scroll.scrollTop; }
   get currentLanguage() { return this.language; }
   private get texts() { return getMessages(this.language); }
+  private get titleButton() { return `[‹ ${this.texts.title}]`; }
   private get treeHeight() { return Math.max(1, (this.host?.tui?.terminal.rows ?? 8) - HEADER_ROWS - FOOTER_ROWS); }
   private renderFooter(width: number): string[] {
     const text = this.texts;
@@ -199,7 +200,7 @@ export class FileSidebar {
   }
 
   private headerMouse(event: TuiMouseEvent) {
-    if (event.y !== 0 || event.x < 0 || event.x >= 3 || event.button !== "left") return undefined;
+    if (event.y !== 0 || event.x < 0 || event.x >= visibleWidth(this.titleButton) || event.button !== "left") return undefined;
     if (event.type === "click") this.host.toggleVisibility();
     return { handled: true };
   }
