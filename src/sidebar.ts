@@ -74,7 +74,14 @@ export class FileSidebar {
     // 宿主可能将边界残余滚动量回退到主对话；只在自己的组件消费 wheel。
     this.scroll.handleMouse = (event) => this.wheel(event, this.scroll);
     const text = (lines: (width: number) => string[]): Component => ({ render: (width) => lines(width).map((line) => truncateToWidth(line, width)), invalidate() {} });
-    const header = text(() => [this.ctx.ui.theme.fg("accent", `[‹] ${this.texts.title} · ${this.texts.switchHint}${this.tree.showHidden ? this.texts.hidden : ""}`), displayText(basename(this.tree.root) || this.tree.root)]);
+    const header = text(() => {
+      const text = this.texts, root = this.tree.node(this.tree.root);
+      const state = root?.state === "loading" ? text.loading : root?.error ? ` (${displayText(text.directoryError(root.error.code))})`
+        : root?.state === "loaded" && !this.tree.rows().length ? text.emptyDirectory : "";
+      const label = displayText(basename(this.tree.root) || this.tree.root) + state;
+      return [this.ctx.ui.theme.fg("accent", `[‹] ${text.title} · ${text.switchHint}${this.tree.showHidden ? text.hidden : ""}`),
+        root?.error ? this.ctx.ui.theme.fg("error", label) : label];
+    });
     header.handleMouse = (event) => this.headerMouse(event);
     this.panel = new VStack([
       { component: header, basis: HEADER_ROWS, shrink: 0 },
@@ -497,6 +504,9 @@ export class FileSidebar {
     else if (matchesKey(data, "end")) this.tree.move(Infinity);
     else if (matchesKey(data, "ctrl+u")) this.tree.move(-Math.max(1, Math.floor(this.scroll.viewportHeight / 2)));
     else if (matchesKey(data, "ctrl+d")) this.tree.move(Math.max(1, Math.floor(this.scroll.viewportHeight / 2)));
+    else if (matchesKey(data, ".") || data === "。") this.tree.toggleHidden();
+    else if (data === "r") void this.tree.refresh();
+    else if (!this.tree.rows().length) return;
     else if (matchesKey(data, "left")) this.tree.collapse();
     else if (matchesKey(data, "right")) void this.tree.expand();
     else if (matchesKey(data, "enter")) {
@@ -506,8 +516,6 @@ export class FileSidebar {
     else if (data === "y") void this.copy();
     else if (data === "a") void this.insertPath();
     else if (data === "e") void this.external();
-    else if (matchesKey(data, ".") || data === "。") this.tree.toggleHidden();
-    else if (data === "r") void this.tree.refresh();
   }
 
   // 只加速连续的同一方向按键；换向、间隔过长或离开侧栏都从 1 项重新开始。

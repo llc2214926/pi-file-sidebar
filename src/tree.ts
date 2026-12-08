@@ -64,12 +64,12 @@ export class FileTree {
 
   rows(): readonly TreeRow[] {
     if (this.cachedRows) return this.cachedRows;
-    const result: TreeRow[] = [], stack = [{ path: this.root, depth: 0 }];
+    const result: TreeRow[] = [], stack = [{ path: this.root, depth: -1 }];
     while (stack.length) {
       const { path, depth } = stack.pop()!, node = this.nodes.get(path);
       if (!node) continue;
       if (path !== this.root && !this.hidden && (node.name.startsWith(".") || node.name === "node_modules")) continue;
-      result.push({ node, depth });
+      if (path !== this.root) result.push({ node, depth });
       if (node.kind === "directory" && this.expanded.has(path)) {
         for (let i = node.children.length - 1; i >= 0; i--) stack.push({ path: node.children[i]!, depth: depth + 1 });
       }
@@ -96,12 +96,13 @@ export class FileTree {
     if (row) this.select(row.node.path);
   }
   async expand(path = this.current) {
-    if (this.nodes.get(path)?.kind !== "directory" || this.disposed || !this.rows().some((row) => row.node.path === path)) return;
+    if (this.nodes.get(path)?.kind !== "directory" || this.disposed || (path !== this.root && !this.rows().some((row) => row.node.path === path))) return;
     if (!this.expanded.has(path)) { this.expanded.add(path); this.changed(); }
     await this.load(path);
     this.resumeLoads();
   }
   collapse(path = this.current) {
+    if (path === this.root) return;
     if (this.expanded.delete(path)) {
       const reveal = this.current !== path && isWithin(path, this.current);
       if (reveal) this.current = path;
@@ -114,9 +115,10 @@ export class FileTree {
   }
   toggleHidden() {
     this.hidden = !this.hidden; this.cachedRows = undefined;
-    const visible = new Set(this.rows().map((row) => row.node.path));
+    const rows = this.rows(), visible = new Set(rows.map((row) => row.node.path));
     const previous = this.current;
     while (!visible.has(this.current) && this.current !== this.root) this.current = dirname(this.current);
+    if (this.current === this.root) this.current = rows[0]?.node.path ?? this.root;
     this.changed(this.current !== previous);
     this.resumeLoads();
   }
@@ -131,6 +133,7 @@ export class FileTree {
   }
   private resumeLoads() {
     if (!this.active || this.disposed) return;
+    void this.load(this.root);
     for (const { node } of this.rows()) if (node.kind === "directory" && this.expanded.has(node.path)) void this.load(node.path);
   }
   markDirty(paths: readonly string[] = this.loadedDirectories()) {
@@ -153,7 +156,7 @@ export class FileTree {
   }
   private async flush() {
     if (this.disposed || !this.active) return;
-    const visible = new Set(this.rows().map((row) => row.node.path));
+    const visible = new Set([this.root, ...this.rows().map((row) => row.node.path)]);
     await Promise.all([...this.dirty].filter((path) => this.expanded.has(path) && visible.has(path)).map((path) => this.load(path)));
   }
   async refresh(paths: readonly string[] = this.loadedDirectories()) {
