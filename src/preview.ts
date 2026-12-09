@@ -54,32 +54,42 @@ export class TextPreview implements Component {
   private pageSize = 1;
   private footerY = 0;
   private colored?: string[];
+  private wrapped?: { width: number; lines: { text: string; sourceLine: number }[] };
   private cache?: { key: string; lines: string[] };
   constructor(private data: PreviewData, private theme: () => Theme, private tui: TUI, private done: () => void,
     private language: () => Language = () => "zh") {}
 
   render(width: number): string[] {
     // 预览标题、统计、页脚和双线框共占 5 行，始终保留底边及关闭提示。
-    this.pageSize = Math.max(1, Math.min(30, overlayHeight(this.tui.terminal.rows)) - 5);
-    this.offset = Math.max(0, Math.min(this.offset, this.data.lines.length - this.pageSize));
+    this.pageSize = Math.max(1, overlayHeight(this.tui.terminal.rows) - 5);
     const language = this.language(), text = getMessages(language).preview;
-    const key = `${width}:${this.pageSize}:${this.offset}:${language}`;
-    if (this.cache?.key === key) return this.cache.lines;
     const theme = this.theme(), digits = String(Math.max(1, this.data.lines.length)).length;
     if (!this.colored) this.colored = highlightCode(this.data.lines.map((line) => displayText(line.replace(/\t/g, "    "))).join("\n"), getLanguageFromPath(this.data.path));
+    if (this.wrapped?.width !== width) {
+      // 按视觉行滚动，续行留空行号栏，源文件行数及行号保持不变。
+      const lines = this.data.lines.flatMap((_, i) => wrapTextWithAnsi(this.colored![i]!, Math.max(1, width - digits - 2))
+        .map((line, part) => ({
+          text: `${theme.fg("dim", (part === 0 ? String(i + 1) : "").padStart(digits) + " ")} ${line}`,
+          sourceLine: i + 1,
+        })));
+      this.wrapped = { width, lines };
+    }
+    this.offset = Math.max(0, Math.min(this.offset, this.wrapped.lines.length - this.pageSize));
+    const key = `${width}:${this.pageSize}:${this.offset}:${language}`;
+    if (this.cache?.key === key) return this.cache.lines;
     const body = this.data.message ? wrapTextWithAnsi(text[this.data.message], width).slice(0, this.pageSize)
-      : this.data.lines.length ? this.colored.slice(this.offset, this.offset + this.pageSize).map((line, i) => `${theme.fg("dim", String(this.offset + i + 1).padStart(digits) + " ")} ${line}`)
+      : this.data.lines.length ? this.wrapped.lines.slice(this.offset, this.offset + this.pageSize).map((line) => line.text)
       : [theme.fg("dim", text.empty)];
     const lines = [theme.fg("accent", `${text.title} · ${displayText(this.data.path)}`),
       text.stats(this.data.bytesRead, this.data.lines.length) + (this.data.truncated ? text.truncated : ""),
       ...body,
-      theme.fg("dim", `${this.data.lines.length ? this.offset + 1 : 0}/${this.data.lines.length} · ${text.footer}`),
+      theme.fg("dim", `${this.wrapped.lines[this.offset]?.sourceLine ?? 0}/${this.data.lines.length} · ${text.footer}`),
     ].map((line) => truncateToWidth(line, width));
     this.footerY = lines.length - 1;
     this.cache = { key, lines }; return lines;
   }
   private move(delta: number) {
-    const next = Math.max(0, Math.min(Math.max(0, this.data.lines.length - this.pageSize), this.offset + delta));
+    const next = Math.max(0, Math.min(Math.max(0, (this.wrapped?.lines.length ?? 0) - this.pageSize), this.offset + delta));
     if (next === this.offset) return;
     this.offset = next; this.cache = undefined; this.tui.requestRender();
   }
@@ -93,9 +103,9 @@ export class TextPreview implements Component {
     else if (matchesKey(data, "end")) this.move(Infinity);
   }
   handleMouse(event: TuiMouseEvent) {
-    if (event.type === "wheel") { this.move(event.wheelDelta ?? 0); return { handled: true }; }
+    if (event.type === "wheel") { this.move((event.wheelDelta ?? 0) * 3); return { handled: true }; }
     if (event.type === "click" && event.button === "left" && event.y === this.footerY) { this.done(); return { handled: true }; }
     return undefined;
   }
-  invalidate() { this.colored = undefined; this.cache = undefined; }
+  invalidate() { this.colored = undefined; this.wrapped = undefined; this.cache = undefined; }
 }
